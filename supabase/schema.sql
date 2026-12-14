@@ -122,3 +122,11 @@ create policy "admin apaga comprovativos" on storage.objects for delete to authe
 
 -- 8) Se ainda não tem administradores, crie utilizadores em Authentication > Users e autorize-os:
 -- insert into admins (user_id) select id from auth.users where email in ('admin1@exemplo.com');
+
+-- 9) Permissões de acesso à API (projectos novos do Supabase já não as dão automaticamente)
+grant usage on schema public to anon, authenticated;
+grant select on public.ticket_settings to anon, authenticated;
+grant insert, update, delete on public.ticket_settings to authenticated;
+grant select, insert, update, delete on public.tickets to authenticated;
+grant select on public.admins to authenticated;
+grant execute on function public.is_admin() to anon, authenticated;
