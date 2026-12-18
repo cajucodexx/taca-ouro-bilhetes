@@ -4,7 +4,7 @@ const sb=(!LOCAL&&window.supabase)?window.supabase.createClient(SUPABASE_URL,SUP
 const NOCONN="Sem ligação ao servidor. Verifique a internet e tente de novo.";
 const L={get:(k,d)=>{try{return JSON.parse(localStorage.getItem("tb_"+k))??d}catch(e){return d}},set:(k,v)=>localStorage.setItem("tb_"+k,JSON.stringify(v))};
 const mkCode=()=>{const a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";let s="";for(let i=0;i<6;i++)s+=a[Math.floor(Math.random()*a.length)];return"TO-"+s};
-const clean=e=>{const m=(e&&e.message)||String(e);return/Nome completo inv/i.test(m)?"Escreva o nome completo (nome e apelido).":/BI inv/i.test(m)?"Número de BI inválido. Exemplo: 000000000LA000.":/WhatsApp inv/i.test(m)?"Número de WhatsApp inválido.":/Comprovativo inv/i.test(m)?"Comprovativo inválido. Envie outra foto.":/payload too large|exceeded the maximum/i.test(m)?"O ficheiro é demasiado grande (máx. 5 MB).":/mime/i.test(m)?"Formato não suportado. Envie JPG, PNG, WEBP ou PDF.":/fetch|network|Failed/i.test(m)?NOCONN:m};
+const clean=e=>{const m=(e&&e.message)||String(e);return/Nome completo inv/i.test(m)?"Escreva o nome completo (nome e apelido).":/WhatsApp inv/i.test(m)?"Número de WhatsApp inválido.":/Comprovativo inv/i.test(m)?"Comprovativo inválido. Envie outra foto.":/payload too large|exceeded the maximum/i.test(m)?"O ficheiro é demasiado grande (máx. 5 MB).":/mime/i.test(m)?"Formato não suportado. Envie JPG, PNG, WEBP ou PDF.":/fetch|network|Failed/i.test(m)?NOCONN:m};
 
 const API={
  local:LOCAL, ready:()=>LOCAL||!!sb,
@@ -20,30 +20,31 @@ const API={
   const{error}=await sb.from("ticket_settings").update({...row,updated_at:new Date().toISOString()}).eq("id",1);
   if(error)throw new Error(clean(error));return row;
  },
- async createTicket({name,bi,phone,file}){
+ async createTicket({name,phone,file}){
   const pr=await prepareProof(file);
   if(pr.blob.size>5e6)throw new Error("O ficheiro é demasiado grande (máx. 5 MB).");
-  name=normName(name);bi=normBI(bi);phone=normPhone(phone);
+  name=normName(name);phone=normPhone(phone);
   if(LOCAL){
    const s=await API.getSettings(),T=L.get("tickets",[]);let code;do code=mkCode();while(T.some(t=>t.code==code));
-   T.unshift({id:uuid(),code,full_name:name,bi,proof_path:await blobToDataURL(pr.blob),price:s.price,phone,is_test:false,pdf_path:null,status:"pendente",created_at:new Date().toISOString(),decided_at:null});
-   L.set("tickets",T);return{code,price:s.price};
+   T.unshift({id:uuid(),code,full_name:name,proof_path:await blobToDataURL(pr.blob),price:s.price,phone,is_test:false,pdf_path:null,status:"pendente",created_at:new Date().toISOString(),decided_at:null});
+   L.set("tickets",T);return{price:s.price};
   }
   if(!sb)throw new Error(NOCONN);
   const path=uuid()+"."+pr.ext;
   const up=await sb.storage.from("comprovativos").upload(path,pr.blob,{contentType:pr.type,upsert:false});
   if(up.error)throw new Error(clean(up.error));
-  const{data,error}=await sb.rpc("criar_bilhete",{p_name:name,p_bi:bi,p_proof:path,p_phone:phone});
+  const{data,error}=await sb.rpc("criar_bilhete",{p_name:name,p_proof:path,p_phone:phone});
   if(error)throw new Error(clean(error));
-  const r=Array.isArray(data)?data[0]:data;return{code:r.o_code,price:r.o_price};
+  const r=Array.isArray(data)?data[0]:data;return{price:r.o_price};
  },
- async lookup(code,bi){
-  code=String(code||"").trim().toUpperCase();if(/^[A-Z0-9]{6}$/.test(code))code="TO-"+code;bi=normBI(bi);
-  if(LOCAL){const t=L.get("tickets",[]).find(t=>t.code==code&&t.bi==bi);return t?{...t}:null}
+ // O comprador consulta com o código do bilhete (recebido no WhatsApp quando o pagamento é aprovado). Devolve uma lista com 0 ou 1 bilhete.
+ async lookup(code){
+  code=String(code||"").trim().toUpperCase().replace(/\s+/g,"");if(/^[A-Z0-9]{6}$/.test(code))code="TO-"+code;
+  if(LOCAL){const t=L.get("tickets",[]).find(t=>t.code==code);return t?[{...t}]:[]}
   if(!sb)throw new Error(NOCONN);
-  const{data,error}=await sb.rpc("consultar_bilhete",{p_code:code,p_bi:bi});
+  const{data,error}=await sb.rpc("consultar_bilhete",{p_code:code});
   if(error)throw new Error(clean(error));
-  const r=(data||[])[0];return r?{code:r.o_code,full_name:r.o_name,bi:r.o_bi,status:r.o_status,price:r.o_price,created_at:r.o_created,decided_at:r.o_decided}:null;
+  return(data||[]).map(r=>({id:r.o_id,code:r.o_code,full_name:r.o_name,phone:r.o_phone,status:r.o_status,price:r.o_price,created_at:r.o_created,decided_at:r.o_decided,is_test:r.o_test}));
  },
  // ---- administração ----
  async session(){
@@ -78,8 +79,8 @@ const API={
   if(drop)await sb.storage.from("bilhetes-pdf").remove([drop]); // o link antigo deixa de funcionar
  },
  // ---- testes ----
- async createTest({name,bi,phone}){
-  const s=await API.getSettings(),row={id:uuid(),code:"TT-"+mkCode().slice(3),full_name:normName(name),bi:normBI(bi),phone:normPhone(phone),proof_path:"teste",price:s.price,status:"pendente",is_test:true,pdf_path:null,created_at:new Date().toISOString(),decided_at:null};
+ async createTest({name,phone}){
+  const s=await API.getSettings(),row={id:uuid(),code:"TT-"+mkCode().slice(3),full_name:normName(name),phone:normPhone(phone),proof_path:"teste",price:s.price,status:"pendente",is_test:true,pdf_path:null,created_at:new Date().toISOString(),decided_at:null};
   if(LOCAL){const T=L.get("tickets",[]);T.unshift(row);L.set("tickets",T);return row}
   const{data,error}=await sb.from("tickets").insert(row).select().single();if(error)throw new Error(clean(error));return data;
  },
@@ -100,7 +101,7 @@ const API={
  },
  async publishPdf(t,blob){
   if(LOCAL){const T=L.get("tickets",[]);T.find(x=>x.id==t.id).pdf_path="local";L.set("tickets",T);t.pdf_path="local";return API.pdfUrl(t)}
-  const path=t.code+"-"+uuid()+".pdf",up=await sb.storage.from("bilhetes-pdf").upload(path,blob,{contentType:"application/pdf",upsert:false});
+  const path="bilhete-"+uuid()+".pdf",up=await sb.storage.from("bilhetes-pdf").upload(path,blob,{contentType:"application/pdf",upsert:false});
   if(up.error)throw new Error(clean(up.error));
   const{error}=await sb.from("tickets").update({pdf_path:path}).eq("id",t.id);if(error)throw new Error(clean(error));
   const old=t.pdf_path;t.pdf_path=path;if(old&&old!="local")await sb.storage.from("bilhetes-pdf").remove([old]);

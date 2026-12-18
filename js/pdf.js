@@ -31,17 +31,18 @@ const PDF={
  section(d,y,txt,fill){d.setFillColor(...(fill||this.SEC));d.rect(15,y,180,6,"F");d.setDrawColor(...this.LINE);d.setLineWidth(.25);d.rect(15,y,180,6);d.setFont("helvetica","bold");d.setFontSize(8.5);d.setTextColor(...this.G);d.text(txt,17.5,y+4.2)},
 
  // Comprovativo individual (bilhete aprovado)
+ slug(n){return fold(n).replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,40)||"bilhete"},
  async ticket(t,s,o={}){
   const d=this.new(),logo=await this.logo();
   if(t.is_test){d.setFont("helvetica","bold");d.setFontSize(110);d.setTextColor(250,224,224);d.text("TESTE",105,175,{angle:35,align:"center"})}
   let y=this.head(d,logo,t.is_test?"COMPROVATIVO DE TESTE · SEM VALIDADE":"COMPROVATIVO DE PAGAMENTO · BILHETE");
   y+=12;this.field(d,"Nome completo:",t.full_name,15,y,180);
-  y+=10;this.field(d,"Nº do BI:",t.bi,15,y,85);this.field(d,"Valor pago:",kz(t.price),110,y,85);
+  y+=10;this.field(d,"WhatsApp:",t.phone?waShow(t.phone):"—",15,y,85);this.field(d,"Valor pago:",kz(t.price),110,y,85);
   y+=10;this.field(d,"Data do pedido:",fdate(t.created_at),15,y,85);this.field(d,"Data de aprovação:",fdate(t.decided_at),110,y,85);
   // tabela do bilhete
-  y+=14;this.bar(d,y,[{t:"Nº DO BILHETE",x:15,w:100},{t:"ESTADO DO PAGAMENTO",x:115,w:80}]);y+=8.2;
+  y+=14;this.bar(d,y,[{t:"CÓDIGO DO BILHETE",x:15,w:100},{t:"ESTADO DO PAGAMENTO",x:115,w:80}]);y+=8.2;
   this.grid(d);d.rect(15,y,180,22);d.line(115,y,115,y+22);
-  d.setFont("helvetica","bold");d.setFontSize(32);d.setTextColor(...this.G);d.text(t.code,65,y+14.5,{align:"center"});
+  d.setFont("helvetica","bold");d.setFontSize(32);d.setTextColor(...this.G);d.text(t.code||"—",65,y+14.5,{align:"center"});
   d.setFillColor(...this.G);d.roundedRect(122,y+6,66,10,5,5,"F");d.setFont("helvetica","bold");d.setFontSize(10);d.setTextColor(255,255,255);d.text("PAGAMENTO CONFIRMADO",155,y+12.4,{align:"center"});
   y+=22;this.section(d,y,"DADOS DO EVENTO");y+=6;
   const ev=[["Data",EVENT.date],["Local",EVENT.place],["Horário",EVENT.time]];
@@ -50,16 +51,16 @@ const PDF={
   // caixa de instruções (como a caixa "Responsáveis" do modelo)
   y+=26;d.setDrawColor(...this.G);d.setLineWidth(.5);d.roundedRect(15,y,180,30,3,3);
   d.setFont("helvetica","bold");d.setFontSize(10);d.setTextColor(...this.G);d.text("APRESENTE ESTE COMPROVATIVO À ENTRADA",20,y+8);
-  d.setFont("helvetica","italic");d.setFontSize(8.5);d.setTextColor(...this.MUTE);d.text("Pode mostrá-lo no telemóvel ou impresso, juntamente com o seu Bilhete de Identidade.",20,y+14);
-  d.setFont("helvetica","normal");d.setFontSize(8.5);d.text("Documento emitido em "+fdate(new Date())+"  ·  Bilhete "+t.code,20,y+24);
-  this.foot(d);const blob=d.output("blob");if(o.save!==false)d.save("Comprovativo-"+t.code+".pdf");return blob;
+  d.setFont("helvetica","italic");d.setFontSize(8.5);d.setTextColor(...this.MUTE);d.text("Pode mostrá-lo no telemóvel ou impresso.",20,y+14);
+  d.setFont("helvetica","normal");d.setFontSize(8.5);d.text("Documento emitido em "+fdate(new Date())+"  ·  Bilhete "+(t.code||"")+"  ·  "+t.full_name,20,y+24);
+  this.foot(d);const blob=d.output("blob");if(o.save!==false)d.save("Comprovativo-"+this.slug(t.full_name)+".pdf");return blob;
  },
 
  // Lista numerada de pagamentos confirmados
  async list(items){
   const d=this.new(),logo=await this.logo();
   const rows=[...items].sort((a,b)=>a.full_name.localeCompare(b.full_name,"pt",{sensitivity:"base"}));
-  const C=[{t:"Nº",x:15,w:14,al:"c"},{t:"NOME COMPLETO",x:29,w:95},{t:"Nº DO BI",x:124,w:41},{t:"BILHETE",x:165,w:30}],RH=6.6,BOT=278;
+  const C=[{t:"Nº",x:15,w:14,al:"c"},{t:"NOME COMPLETO",x:29,w:84},{t:"WHATSAPP",x:113,w:50},{t:"BILHETE",x:163,w:32}],RH=6.6,BOT=278;
   let y=this.head(d,logo,"LISTA DE PAGAMENTOS CONFIRMADOS");
   y+=12;this.field(d,"Total confirmado:",rows.length+(rows.length==1?" pessoa":" pessoas"),15,y,85);this.field(d,"Gerada em:",fdate(new Date()),110,y,85);
   y+=10;this.bar(d,y,C);y+=8.2;this.section(d,y,"PARTICIPANTES COM PAGAMENTO CONFIRMADO (ORDEM ALFABÉTICA)");y+=6;
@@ -70,7 +71,7 @@ const PDF={
    d.setFont("helvetica","normal");d.setFontSize(9);d.setTextColor(...this.INK);d.text(String(i+1),22,y+4.6,{align:"center"});
    let fs=9.5,nm=t.full_name;d.setFont("helvetica","normal");d.setFontSize(fs);while(d.getTextWidth(nm)>C[1].w-5&&fs>6.5){fs-=.5;d.setFontSize(fs)}
    if(d.getTextWidth(nm)>C[1].w-5){while(d.getTextWidth(nm+"…")>C[1].w-5)nm=nm.slice(0,-1);nm+="…"}
-   d.text(nm,C[1].x+2.5,y+4.6);d.setFont("courier","bold");d.setFontSize(9.5);d.text(t.bi,C[2].x+2.5,y+4.6);d.setFont("helvetica","normal");d.setFontSize(8.5);d.setTextColor(...this.MUTE);d.text(t.code,C[3].x+2.5,y+4.6);
+   d.text(nm,C[1].x+2.5,y+4.6);d.setFont("helvetica","normal");d.setFontSize(9.5);d.text(t.phone?waShow(t.phone):"—",C[2].x+2.5,y+4.6);d.setFont("courier","bold");d.setFontSize(9);d.setTextColor(...this.MUTE);d.text(t.code||"—",C[3].x+2.5,y+4.6);
    y+=RH;
   });
   if(!rows.length){this.grid(d);d.rect(15,y,180,RH+4);d.setFont("helvetica","italic");d.setFontSize(9.5);d.setTextColor(...this.MUTE);d.text("Ainda não há pagamentos confirmados.",20,y+6.5)}

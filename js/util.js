@@ -4,8 +4,6 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const kz=n=>String(Math.round(Number(n)||0)).replace(/\B(?=(\d{3})+(?!\d))/g,".")+" Kz";
 const fdate=d=>d?new Date(d).toLocaleString("pt-PT",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}):"—";
 const fday=d=>d?new Date(d).toLocaleDateString("pt-PT",{day:"2-digit",month:"2-digit",year:"numeric"}):"—";
-const normBI=s=>String(s||"").replace(/\s+/g,"").toUpperCase();
-const validBI=s=>/^\d{9}[A-Z]{2}\d{3}$/.test(normBI(s));
 const normName=s=>String(s||"").trim().replace(/\s+/g," ");
 const validName=s=>{const n=normName(s);return n.length>=5&&n.length<=120&&n.includes(" ")};
 const fold=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();

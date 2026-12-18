@@ -5,11 +5,11 @@ const LBL={pendente:"Pendente",aprovado:"Aprovado",rejeitado:"Rejeitado"};
 const real=t=>!t.is_test;
 const inFlt=(t,f)=>f=="todos"||(f=="teste"?t.is_test:real(t)&&t.status==f);
 const cnt=f=>TK.filter(t=>inFlt(t,f)).length;
-const dupBI=t=>real(t)&&t.status!="rejeitado"&&TK.filter(x=>real(x)&&x.bi==t.bi&&x.status!="rejeitado").length>1;
 const approved=()=>TK.filter(t=>real(t)&&t.status=="aprovado").sort((a,b)=>a.full_name.localeCompare(b.full_name,"pt",{sensitivity:"base"}));
 function match(t){
- if(!q.trim())return true;const n=fold(q),c=q.trim().toUpperCase().replace(/\s/g,"");
- return t.code.includes(c)||t.code.replace(/^T[OT]-/,"").includes(c)||t.bi.includes(c)||fold(t.full_name).includes(n)||(/^[\d\s+]{5,}$/.test(q.trim())&&(t.phone||"").includes(q.replace(/\D/g,"")));
+ if(!q.trim())return true;const n=fold(q),d=q.replace(/\D/g,"");
+ const c=q.trim().toUpperCase().replace(/\s/g,""),k=t.code||"";
+ return fold(t.full_name).includes(n)||(c.length>=2&&(k.includes(c)||k.replace(/^T[OT]-/,"").includes(c)))||(d.length>=3&&(t.phone||"").includes(d));
 }
 function nav(){
  $("#lb").innerHTML=API.local?'<div class="banner">Modo local de demonstração: os dados ficam só neste navegador e não há login.</div>':"";
@@ -20,8 +20,8 @@ function login(err=""){
 }
 
 function card(t){
- return`<article class="tk ${t.status}${t.is_test?" test":""}" data-id="${t.id}"><div class="th"><span class="code">${esc(t.code)}</span><span style="display:flex;gap:6px;align-items:center">${t.is_test?'<span class="tag-test">TESTE</span>':""}<span class="bd ${t.status}">${LBL[t.status]}</span></span></div>
- <h3>${esc(t.full_name)}</h3><div class="meta"><span>BI <b>${esc(t.bi)}</b></span><span>${kz(t.price)}</span>${t.phone?`<span>WhatsApp <b>${esc(waShow(t.phone))}</b></span>`:""}<span>${fdate(t.created_at)}</span>${dupBI(t)?'<span class="dup">BI repetido</span>':""}</div>
+ return`<article class="tk ${t.status}${t.is_test?" test":""}" data-id="${t.id}"><div class="th"><span class="code">${esc(t.code||"—")}</span><span style="display:flex;gap:6px;align-items:center">${t.is_test?'<span class="tag-test">TESTE</span>':""}<span class="bd ${t.status}">${LBL[t.status]}</span></span></div>
+ <h3>${esc(t.full_name)}</h3><div class="meta">${t.phone?`<span>WhatsApp <b>${esc(waShow(t.phone))}</b></span>`:""}<span>${kz(t.price)}</span><span>${fdate(t.created_at)}</span></div>
  <div class="acts">${t.proof_path!="teste"?'<button type="button" class="g" data-act="proof">Comprovativo</button>':""}${t.status=="pendente"?'<button type="button" class="ok" data-act="aprovado">Aprovar</button><button type="button" class="no" data-act="rejeitado">Rejeitar</button>':""}${t.status=="aprovado"?'<button type="button" data-act="share">Enviar PDF no WhatsApp</button><button type="button" class="g" data-act="pdf">Baixar PDF</button><button type="button" class="g" data-act="pendente">Reverter</button>':""}${t.status=="rejeitado"?'<button type="button" class="g" data-act="pendente">Reverter</button>':""}</div>
  <div class="acts sub"><button type="button" data-act="teste">${t.is_test?"Tirar marca de teste":"Marcar como teste"}</button></div></article>`;
 }
@@ -31,19 +31,19 @@ function pedidos(){
  const R=TK.filter(real),L=TK.filter(t=>inFlt(t,flt)&&match(t)),pay=R.filter(t=>t.status=="aprovado").reduce((s,t)=>s+(+t.price||0),0);
  return`<div class="sh"><h2>Pedidos</h2><button type="button" class="g" data-refresh="1" style="order:4">Actualizar</button></div>${loadErr?`<div class="alert bad" style="margin-bottom:14px">${esc(loadErr)}</div>`:""}
  <div class="stats"><div class="stat"><span>Pedidos reais</span><strong>${R.length}</strong></div><div class="stat"><span>Pendentes</span><strong>${R.filter(t=>t.status=="pendente").length}</strong></div><div class="stat"><span>Aprovados</span><strong>${R.filter(t=>t.status=="aprovado").length}</strong></div><div class="stat hl"><span>Total confirmado</span><strong>${kz(pay)}</strong></div></div>
- <div class="bar"><input id="sq" type="search" placeholder="Pesquisar por ID do bilhete, nº do BI, nome ou telefone" value="${esc(q)}" aria-label="Pesquisar" autocomplete="off"><button type="button" class="g" data-newtest="1">+ Pedido de teste</button></div>
+ <div class="bar"><input id="sq" type="search" placeholder="Código, nome ou telefone" value="${esc(q)}" aria-label="Pesquisar" autocomplete="off"><button type="button" class="g" data-newtest="1">+ Pedido de teste</button></div>
  <div class="seg" role="group" aria-label="Filtrar por estado">${[["todos","Todos"],["pendente","Pendentes"],["aprovado","Aprovados"],["rejeitado","Rejeitados"],["teste","Testes"]].map(([k,l])=>`<button type="button" class="${flt==k?"on":""}" data-flt="${k}">${l}<small>${cnt(k)}</small></button>`).join("")}</div>
  ${flt=="teste"?`<div class="alert warn" style="margin-top:14px">Os pedidos de teste não contam nas estatísticas, não entram na lista final em PDF e os PDFs deles trazem a marca “TESTE”. ${cnt("teste")?'<button type="button" class="no" data-deltests="1" style="margin-left:8px">Apagar todos os testes</button>':""}</div>`:""}
  <div id="lst" class="grid" style="margin-top:16px">${lista(L)}</div>`;
 }
 
-const atb=(L,V)=>V.length?V.map(t=>`<tr data-id="${t.id}"><td>${L.indexOf(t)+1}</td><td><b>${esc(t.full_name)}</b></td><td style="font-family:ui-monospace,Menlo,Consolas,monospace">${esc(t.bi)}</td><td>${esc(t.code)}</td><td style="text-align:right;white-space:nowrap"><button type="button" class="g" data-act="share" style="min-height:36px;padding:6px 12px">WhatsApp</button> <button type="button" class="g" data-act="pdf" style="min-height:36px;padding:6px 12px">PDF</button></td></tr>`).join(""):`<tr><td colspan="5" class="mu" style="text-align:center">${L.length?"Nada encontrado.":"Ainda não há pagamentos confirmados."}</td></tr>`;
+const atb=(L,V)=>V.length?V.map(t=>`<tr data-id="${t.id}"><td>${L.indexOf(t)+1}</td><td><b>${esc(t.full_name)}</b></td><td style="white-space:nowrap">${t.phone?esc(waShow(t.phone)):"—"}</td><td style="font-family:ui-monospace,Menlo,Consolas,monospace">${esc(t.code||"—")}</td><td style="text-align:right;white-space:nowrap"><button type="button" class="g" data-act="share" style="min-height:36px;padding:6px 12px">WhatsApp</button> <button type="button" class="g" data-act="pdf" style="min-height:36px;padding:6px 12px">PDF</button></td></tr>`).join(""):`<tr><td colspan="5" class="mu" style="text-align:center">${L.length?"Nada encontrado.":"Ainda não há pagamentos confirmados."}</td></tr>`;
 function aprovados(){
  const L=approved(),V=L.filter(match),nt=TK.filter(t=>t.is_test&&t.status=="aprovado").length;
  return`<div class="sh"><h2>Pagamentos confirmados</h2></div>
- <div class="bar"><input id="sq" type="search" placeholder="Pesquisar por ID, BI ou nome" value="${esc(q)}" aria-label="Pesquisar" autocomplete="off"><button type="button" class="big" data-act="list"${L.length?"":" disabled"}>Gerar lista em PDF (${L.length})</button></div>
+ <div class="bar"><input id="sq" type="search" placeholder="Código, nome ou telefone" value="${esc(q)}" aria-label="Pesquisar" autocomplete="off"><button type="button" class="big" data-act="list"${L.length?"":" disabled"}>Gerar lista em PDF (${L.length})</button></div>
  ${nt?`<p class="note" style="margin:-6px 0 14px">${nt} pedido(s) de teste aprovado(s) não aparecem nesta lista nem no PDF.</p>`:""}
- <div class="tw num"><table><thead><tr><th>Nº</th><th>Nome completo</th><th>Nº do BI</th><th>Bilhete</th><th></th></tr></thead><tbody id="atb">${atb(L,V)}</tbody></table></div>`;
+ <div class="tw num"><table><thead><tr><th>Nº</th><th>Nome completo</th><th>WhatsApp</th><th>Código</th><th></th></tr></thead><tbody id="atb">${atb(L,V)}</tbody></table></div>`;
 }
 
 function definicoes(){
@@ -63,7 +63,7 @@ function render(){nav();if(!ME)return login();root.innerHTML=tab=="aprovados"?ap
 async function load(){loadErr="";try{[TK,SET]=await Promise.all([API.listTickets(),API.getSettings()])}catch(e){loadErr=clean(e)}render()}
 
 async function openProof(t){
- dlg.innerHTML=`<div class="dg"><div class="hd"><div><b class="code" style="font:800 16px ui-monospace,Menlo,Consolas,monospace">${esc(t.code)}</b> <span class="bd ${t.status}">${LBL[t.status]}</span><h3 style="margin:6px 0 0;font-size:18px">${esc(t.full_name)}</h3><div class="mu" style="font-weight:600">BI ${esc(t.bi)} · ${kz(t.price)} · ${fdate(t.created_at)}</div></div><button type="button" class="g" data-close="1">Fechar</button></div><div class="pv" id="pv">A carregar…</div><div class="acts" data-id="${t.id}">${t.status!="aprovado"?'<button type="button" class="ok" data-act="aprovado">Aprovar</button>':""}${t.status!="rejeitado"?'<button type="button" class="no" data-act="rejeitado">Rejeitar</button>':""}</div></div>`;
+ dlg.innerHTML=`<div class="dg"><div class="hd"><div><b class="code" style="font:800 16px ui-monospace,Menlo,Consolas,monospace">${esc(t.code||"—")}</b> <span class="bd ${t.status}">${LBL[t.status]}</span><h3 style="margin:6px 0 0;font-size:18px">${esc(t.full_name)}</h3><div class="mu" style="font-weight:600">${t.phone?esc(waShow(t.phone))+" · ":""}${kz(t.price)} · ${fdate(t.created_at)}</div></div><button type="button" class="g" data-close="1">Fechar</button></div><div class="pv" id="pv">A carregar…</div><div class="acts" data-id="${t.id}">${t.status!="aprovado"?'<button type="button" class="ok" data-act="aprovado">Aprovar</button>':""}${t.status!="rejeitado"?'<button type="button" class="no" data-act="rejeitado">Rejeitar</button>':""}</div></div>`;
  if(!dlg.open)dlg.showModal();
  try{const u=await API.proofUrl(t);const pv=$("#pv");if(!u){pv.textContent="Pedido de teste: não tem comprovativo.";return}
   pv.innerHTML=/\.pdf(\?|$)|^data:application\/pdf/.test(u)?`<iframe src="${esc(u)}" title="Comprovativo"></iframe>`:`<img src="${esc(u)}" alt="Comprovativo de pagamento de ${esc(t.full_name)}">`;
@@ -72,14 +72,14 @@ async function openProof(t){
 }
 
 // Gera o PDF, publica-o e abre o diálogo para enviar o link ao WhatsApp do comprador (1 clique do administrador)
-function shareMsg(t,url){return`${t.is_test?"[TESTE] ":""}Olá ${t.full_name.split(" ")[0]}! ✅ O seu pagamento foi confirmado.\n\nBilhete: ${t.code}\n${EVENT.name} · ${EVENT.date}\n\nBaixe o seu comprovativo em PDF e apresente-o à entrada:\n${url}`}
+function shareMsg(t,url){return`${t.is_test?"[TESTE] ":""}Olá ${t.full_name.split(" ")[0]}! ✅ O seu pagamento foi confirmado.\n\nCódigo do bilhete: ${t.code}\n${EVENT.name} · ${EVENT.date}\n\nBaixe o seu comprovativo em PDF e apresente-o à entrada:\n${url}\n\nPode também ver e baixar o bilhete no site, em “Meu bilhete”, com o código acima:\n${location.href.replace(/admin\.html.*$/,"index.html#/consultar")}`}
 async function share(t,fresh){
  dlg.innerHTML=`<div class="dg"><div class="hd"><h3 style="margin:0;font-size:18px">${fresh?"Aprovado ✓ · ":""}Enviar PDF ao comprador</h3><button type="button" class="g" data-close="1">Fechar</button></div><p class="mu" style="margin:0" id="shs">A preparar o PDF…</p></div>`;
  if(!dlg.open)dlg.showModal();
  try{
   if(!t.pdf_path||API.local){const blob=await PDF.ticket(t,SET,{save:false});await API.publishPdf(t,blob)}
   const url=API.pdfUrl(t);
-  dlg.innerHTML=`<div class="dg"><div class="hd"><div><h3 style="margin:0;font-size:18px">${fresh?"Aprovado ✓ · ":""}Enviar PDF ao comprador</h3><div class="mu" style="font-weight:600">${esc(t.full_name)} · ${esc(t.code)}${t.is_test?" · TESTE":""}</div></div><button type="button" class="g" data-close="1">Fechar</button></div>
+  dlg.innerHTML=`<div class="dg"><div class="hd"><div><h3 style="margin:0;font-size:18px">${fresh?"Aprovado ✓ · ":""}Enviar PDF ao comprador</h3><div class="mu" style="font-weight:600">${esc(t.full_name)} · ${esc(t.code||"")}${t.is_test?" · TESTE":""}</div></div><button type="button" class="g" data-close="1">Fechar</button></div>
   <div class="sharebox"><label class="fld">WhatsApp do comprador<input id="shp" type="tel" inputmode="tel" value="${esc(t.phone||"")}" placeholder="9XX XXX XXX"><small>Se o número estiver errado, corrija aqui antes de enviar.</small></label>
   <a class="wa" id="shw" target="_blank" rel="noopener" href="#">Abrir WhatsApp com o PDF</a>
   <p class="mu" style="margin:0;font-size:13.5px">O WhatsApp abre com a mensagem pronta e o link do PDF: basta carregar em Enviar. Link do PDF:</p><code>${esc(url)}</code>
@@ -96,16 +96,16 @@ async function act(a,id){
  if(a=="pdf"){try{await PDF.ticket(t,SET)}catch(e){toast("Não foi possível gerar o PDF.")}return}
  if(a=="share")return share(t,false);
  if(a=="teste"){try{await API.setTest(t,!t.is_test);t.is_test=!t.is_test;render();toast(t.is_test?"Marcado como teste: sai das estatísticas e da lista final.":"Marca de teste removida.",4200)}catch(e){toast(clean(e),5000)}return}
- if(a=="aprovado"&&!confirm(`Aprovar o bilhete ${t.code} de ${t.full_name}?\nConfirme que o valor e o nome no comprovativo estão correctos.`))return;
- if(a=="rejeitado"&&!confirm(`Rejeitar o pedido ${t.code} de ${t.full_name}?`))return;
- if(a=="pendente"&&!confirm(`Voltar o pedido ${t.code} para pendente?${t.status=="aprovado"?"\nO link do PDF enviado deixa de funcionar.":""}`))return;
+ if(a=="aprovado"&&!confirm(`Aprovar o bilhete de ${t.full_name}?\nConfirme que o valor e o nome no comprovativo estão correctos.`))return;
+ if(a=="rejeitado"&&!confirm(`Rejeitar o pedido de ${t.full_name}?`))return;
+ if(a=="pendente"&&!confirm(`Voltar o pedido de ${t.full_name} para pendente?${t.status=="aprovado"?"\nO link do PDF enviado deixa de funcionar.":""}`))return;
  try{await API.setStatus(t,a);t.status=a;t.decided_at=a=="pendente"?null:new Date().toISOString();if(dlg.open)dlg.close();render();
   if(a=="aprovado")await share(t,true);else toast(a=="rejeitado"?"Pedido rejeitado.":"Pedido voltou a pendente.",3800)}
  catch(e){toast(clean(e),5000)}
 }
 function newTest(){
  dlg.innerHTML=`<div class="dg"><div class="hd"><div><h3 style="margin:0;font-size:18px">Novo pedido de teste</h3><div class="mu" style="font-weight:600">Fica marcado como TESTE: não entra nas estatísticas nem na lista final.</div></div><button type="button" class="g" data-close="1">Fechar</button></div>
- <form id="nt" class="form" novalidate style="max-width:none"><label class="fld">Nome completo<input id="tn" type="text" value="Teste da Organização"></label><label class="fld">Nº do BI<input id="tb" type="text" value="000000000LA000" autocapitalize="characters"></label><label class="fld">WhatsApp para receber o PDF<input id="tp" type="tel" inputmode="tel" placeholder="9XX XXX XXX"><small>Use o seu número para ver a mensagem chegar.</small></label>
+ <form id="nt" class="form" novalidate style="max-width:none"><label class="fld">Nome completo<input id="tn" type="text" value="Teste da Organização"></label><label class="fld">WhatsApp para receber o PDF<input id="tp" type="tel" inputmode="tel" placeholder="9XX XXX XXX"><small>Use o seu número para ver a mensagem chegar.</small></label>
  <p class="errmsg" id="te" role="alert"></p><button type="submit" class="big" style="justify-self:start">Criar pedido de teste</button></form></div>`;
  if(!dlg.open)dlg.showModal();
 }
@@ -128,13 +128,12 @@ dlg.addEventListener("click",e=>{if(e.target===dlg)dlg.close()});
 document.addEventListener("input",e=>{
  if(e.target.id=="sq"){q=e.target.value;if(tab=="pedidos")$("#lst").innerHTML=lista(TK.filter(t=>inFlt(t,flt)&&match(t)));else{const L=approved();$("#atb").innerHTML=atb(L,L.filter(match))}}
  if(e.target.id=="si")e.target.value=e.target.value.toUpperCase();
- if(e.target.id=="tb")e.target.value=e.target.value.toUpperCase().replace(/\s/g,"");
 });
 document.addEventListener("submit",async e=>{
  if(e.target.id=="lf"){e.preventDefault();const m=$("#lm");m.textContent="A entrar…";try{await API.signIn($("#le").value.trim(),$("#lp").value);ME=await API.session();await load()}catch(x){m.textContent=clean(x)}}
- if(e.target.id=="nt"){e.preventDefault();const er=$("#te"),n=$("#tn").value,b=$("#tb").value,p=$("#tp").value;er.textContent="";
-  if(!validName(n)){er.textContent="Escreva um nome com nome e apelido.";return}if(!validBI(b)){er.textContent="BI inválido. Exemplo: 000000000LA000.";return}if(!validPhone(p)){er.textContent="WhatsApp inválido. Exemplo: 9XX XXX XXX.";return}
-  try{const t=await API.createTest({name:n,bi:b,phone:p});TK.unshift(t);flt="teste";tab="pedidos";dlg.close();render();toast("Pedido de teste criado. Aprove-o para testar o envio do PDF.",4500)}catch(x){er.textContent=clean(x)}}
+ if(e.target.id=="nt"){e.preventDefault();const er=$("#te"),n=$("#tn").value,p=$("#tp").value;er.textContent="";
+  if(!validName(n)){er.textContent="Escreva um nome com nome e apelido.";return}if(!validPhone(p)){er.textContent="WhatsApp inválido. Exemplo: 9XX XXX XXX.";return}
+  try{const t=await API.createTest({name:n,phone:p});TK.unshift(t);flt="teste";tab="pedidos";dlg.close();render();toast("Pedido de teste criado. Aprove-o para testar o envio do PDF.",4500)}catch(x){er.textContent=clean(x)}}
  if(e.target.id=="sf"){e.preventDefault();const er=$("#se"),iban=$("#si").value.replace(/\s+/g,"").toUpperCase(),w=$("#sw").value.replace(/\D/g,""),p=Number($("#sp").value);er.textContent="";
   if(!(p>0)){er.textContent="Indique um preço maior que zero.";return}
   if(w.length<9){er.textContent="Número de WhatsApp inválido. Inclua o indicativo (244...).";return}

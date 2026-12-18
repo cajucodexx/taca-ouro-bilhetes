@@ -26,9 +26,8 @@ insert into ticket_settings (id) values (1) on conflict (id) do nothing;
 -- 3) Pedidos de bilhete
 create table if not exists tickets (
   id uuid primary key default gen_random_uuid(),
-  code text not null unique,
+  code text,
   full_name text not null,
-  bi text not null,
   proof_path text not null,
   price numeric,
   status text not null default 'pendente' check (status in ('pendente','aprovado','rejeitado')),
@@ -42,7 +41,33 @@ create table if not exists tickets (
 alter table tickets add column if not exists phone text;
 alter table tickets add column if not exists pdf_path text;
 alter table tickets add column if not exists is_test boolean not null default false;
-create index if not exists tickets_bi_idx on tickets (bi);
+-- Código do bilhete (TO-XXXXXX): gerado no servidor, o comprador só o recebe no WhatsApp quando o pagamento é aprovado.
+alter table public.tickets add column if not exists code text;
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema='public' and table_name='tickets' and column_name='code') then
+    alter table public.tickets alter column code drop not null;
+  end if;
+  -- o BI deixa de ser usado (fica opcional nas instalações antigas; nada é apagado)
+  if exists (select 1 from information_schema.columns where table_schema='public' and table_name='tickets' and column_name='bi') then
+    alter table public.tickets alter column bi drop not null;
+  end if;
+end $$;
+drop index if exists tickets_bi_idx;
+create index if not exists tickets_phone_idx on public.tickets (phone);
+
+create or replace function public.gen_ticket_code() returns text language plpgsql volatile set search_path = public as $$
+declare c text; alphabet constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+begin
+  loop
+    c := 'TO-' || (select string_agg(substr(alphabet, 1 + floor(random()*32)::int, 1), '') from generate_series(1,6));
+    exit when not exists (select 1 from public.tickets where code = c);
+  end loop;
+  return c;
+end $$;
+revoke execute on function public.gen_ticket_code() from public, anon, authenticated;
+-- pedidos que ainda não têm código (por exemplo, feitos antes desta versão) recebem um agora
+update public.tickets set code = public.gen_ticket_code() where code is null;
+create unique index if not exists tickets_code_uidx on public.tickets (code);
 create index if not exists tickets_status_idx on tickets (status, created_at desc);
 
 alter table ticket_settings enable row level security;
@@ -56,47 +81,45 @@ create policy "admin definicoes" on ticket_settings for all to authenticated usi
 drop policy if exists "admin bilhetes" on tickets;
 create policy "admin bilhetes" on tickets for all to authenticated using (is_admin()) with check (is_admin());
 
--- 4) Comprador cria um pedido (devolve o código e o preço). Valida os dados no servidor.
+-- 4) Comprador cria um pedido: só nome, WhatsApp e comprovativo (devolve o preço). O código do bilhete é gerado aqui, no servidor.
 drop function if exists public.criar_bilhete(text,text,text);
-create or replace function public.criar_bilhete(p_name text, p_bi text, p_proof text, p_phone text)
-returns table (o_code text, o_price numeric)
+drop function if exists public.criar_bilhete(text,text,text,text);
+create or replace function public.criar_bilhete(p_name text, p_proof text, p_phone text)
+returns table (o_price numeric)
 language plpgsql security definer set search_path = public as $$
-declare
-  v_code text; v_price numeric; n int := 0;
-  alphabet constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+declare v_price numeric; n int := 0;
 begin
   p_name := regexp_replace(trim(coalesce(p_name,'')), '\s+', ' ', 'g');
-  p_bi   := upper(regexp_replace(coalesce(p_bi,''), '\s', '', 'g'));
   p_phone := regexp_replace(coalesce(p_phone,''), '\D', '', 'g');
   if length(p_name) < 5 or length(p_name) > 120 or position(' ' in p_name) = 0 then raise exception 'Nome completo inválido'; end if;
-  if p_bi !~ '^[0-9]{9}[A-Z]{2}[0-9]{3}$' then raise exception 'Número de BI inválido'; end if;
   if p_phone !~ '^[0-9]{9,15}$' then raise exception 'WhatsApp inválido'; end if;
   if p_proof is null or p_proof !~ '^[0-9a-f-]{36}\.(jpg|jpeg|png|webp|pdf)$' then raise exception 'Comprovativo inválido'; end if;
   select s.price into v_price from ticket_settings s where s.id = 1;
   loop
-    v_code := 'TO-' || (select string_agg(substr(alphabet, 1 + floor(random()*32)::int, 1), '') from generate_series(1,6));
     begin
-      insert into tickets (code, full_name, bi, proof_path, price, phone) values (v_code, p_name, p_bi, p_proof, v_price, p_phone);
+      insert into tickets (code, full_name, proof_path, price, phone) values (public.gen_ticket_code(), p_name, p_proof, v_price, p_phone);
       exit;
     exception when unique_violation then
       n := n + 1; if n > 10 then raise; end if;
     end;
   end loop;
-  return query select v_code, v_price;
+  return query select v_price;
 end $$;
 
--- 5) Comprador consulta o seu bilhete: precisa do código E do BI
-create or replace function public.consultar_bilhete(p_code text, p_bi text)
-returns table (o_code text, o_name text, o_bi text, o_status text, o_price numeric, o_created timestamptz, o_decided timestamptz)
+-- 5) Comprador consulta o seu bilhete com o código recebido no WhatsApp
+drop function if exists public.consultar_bilhete(text,text);
+drop function if exists public.consultar_bilhete(text);
+create or replace function public.consultar_bilhete(p_code text)
+returns table (o_id uuid, o_code text, o_name text, o_phone text, o_status text, o_price numeric, o_created timestamptz, o_decided timestamptz, o_test boolean)
 language sql security definer set search_path = public stable as $$
-  select code, full_name, bi, status, price, created_at, decided_at from tickets
-  where code = upper(trim(p_code)) and bi = upper(regexp_replace(coalesce(p_bi,''), '\s', '', 'g'))
+  select id, code, full_name, phone, status, price, created_at, decided_at, is_test from tickets
+  where code = upper(regexp_replace(coalesce(p_code,''), '\s', '', 'g')) and code is not null
 $$;
 
-revoke execute on function public.criar_bilhete(text,text,text,text) from public;
-revoke execute on function public.consultar_bilhete(text,text) from public;
-grant execute on function public.criar_bilhete(text,text,text,text) to anon, authenticated;
-grant execute on function public.consultar_bilhete(text,text) to anon, authenticated;
+revoke execute on function public.criar_bilhete(text,text,text) from public;
+revoke execute on function public.consultar_bilhete(text) from public;
+grant execute on function public.criar_bilhete(text,text,text) to anon, authenticated;
+grant execute on function public.consultar_bilhete(text) to anon, authenticated;
 
 -- 6) Armazenamento privado dos comprovativos (máx. 5 MB; imagens ou PDF)
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
